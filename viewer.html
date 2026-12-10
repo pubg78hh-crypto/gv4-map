@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gangstar Vegas 4 — карта, свободная камера</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif}
+#hud{position:fixed;left:10px;top:10px;color:#fff;background:rgba(0,0,0,.55);padding:8px 12px;border-radius:6px;font-size:13px;line-height:1.5;pointer-events:none;white-space:pre}
+#start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);cursor:pointer}
+#start div{color:#fff;font-size:20px;text-align:center;line-height:1.6;background:rgba(0,0,0,.6);padding:18px 26px;border-radius:10px;max-width:640px}
+#start.hidden{display:none}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+</head><body>
+<div id="hud"></div>
+<div id="start"><div>Кликни, чтобы управлять камерой<br><small>WASD — полёт, мышь — обзор, Space/E — вверх, Q/C — вниз,<br>Shift — быстрее, колесо — скорость, I — интерьеры, O — город, Esc — отпустить мышь</small></div></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const SKY = 0xa9c9e8;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 900, 5200);
+scene.add(new THREE.HemisphereLight(0xe6f1ff, 0x7a6a55, 1.6));
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.2); sun.position.set(0.6, 1, 0.35); scene.add(sun);
+
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.3, 9000);
+const Q0 = new URLSearchParams(location.search);
+const SP = (Q0.get('pos') || '420,260,1250').split(',').map(Number);
+const START = { pos: new THREE.Vector3(SP[0], SP[1], SP[2]), yaw: parseFloat(Q0.get('yaw') || '0.25'), pitch: parseFloat(Q0.get('pitch') || '-0.32') };
+let yaw = START.yaw, pitch = START.pitch;
+camera.position.copy(START.pos);
+camera.rotation.order = 'YXZ';
+
+const Q = new URLSearchParams(location.search);
+const TILES = Q.get('tiles') || 'tiles';
+const LM = parseFloat(Q.get('lm') || '2.2');
+const city = new THREE.Group(); scene.add(city);
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+function convert(root) {
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const s = o.material;
+    if ((s.name || '').startsWith('LensEffects')) { o.visible = false; return; }
+    let m;
+    if (s.aoMap) {
+      s.aoMap.colorSpace = THREE.SRGBColorSpace; s.aoMap.needsUpdate = true;
+      m = new THREE.MeshBasicMaterial({ color: s.color, map: s.map, lightMap: s.aoMap, lightMapIntensity: LM, side: s.side, alphaTest: s.alphaTest, transparent: s.transparent });
+    } else m = new THREE.MeshLambertMaterial({ color: s.color, map: s.map, side: s.side, alphaTest: s.alphaTest, transparent: s.transparent });
+    if (s.map) s.map.anisotropy = Math.min(8, maxAniso);
+    if (s.transparent) { m.blending = THREE.AdditiveBlending; m.depthWrite = false; }
+    if (o.userData.water || (s.name || '').startsWith('water')) { m.transparent = true; m.opacity = 0.75; }
+    o.material = m; s.dispose();
+  });
+}
+
+const hud = document.getElementById('hud');
+let loaded = 0, total = 0, tris = 0, failed = 0;
+const loader = new GLTFLoader();
+async function loadAll() {
+  const idx = await (await fetch(TILES + '/index.json')).json();
+  const files = idx.map(t => ({ ...t, c: new THREE.Vector3((t.min[0] + t.max[0]) / 2, 0, (t.min[2] + t.max[2]) / 2) }));
+  try { const w = await fetch(TILES + '/water.json'); if (w.ok) for (const t of await w.json()) files.push({ ...t, c: new THREE.Vector3(), water: true }); } catch (e) {}
+  total = files.length;
+  files.sort((a, b) => a.c.distanceTo(camera.position) - b.c.distanceTo(camera.position));
+  let i = 0;
+  const worker = async () => {
+    while (i < files.length) {
+      const f = files[i++];
+      try {
+        const g = await loader.loadAsync(TILES + '/' + f.file);
+        if (f.water) g.scene.traverse(o => o.userData.water = true);
+        convert(g.scene); city.add(g.scene); tris += f.tris || 0;
+      } catch (e) { console.error(f.file, e); failed++; }
+      loaded++;
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+}
+loadAll();
+
+const water = new THREE.Group(); water.renderOrder = 1; scene.add(water);
+loader.loadAsync(TILES + '/water.glb').then(g => {
+  g.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const s = o.material, foam = o.name.indexOf('foam') >= 0;
+    if (s.map) { s.map.anisotropy = Math.min(8, maxAniso); s.map.wrapS = s.map.wrapT = THREE.RepeatWrapping; }
+    const m = new THREE.MeshLambertMaterial({ map: s.map, color: s.color, transparent: true, opacity: foam ? 0.8 : 0.8, depthWrite: false, side: THREE.DoubleSide });
+    if (!foam) water.userData.tex = s.map;
+    o.material = m; o.renderOrder = foam ? 2 : 1; s.dispose();
+  });
+  water.add(g.scene);
+}).catch(e => console.error('water', e));
+
+let interiors = [], cur = -1, curName = '';
+const intCache = {};
+fetch(TILES + '/int/interiors.json').then(r => r.ok ? r.json() : []).then(j => interiors = j).catch(() => {});
+let cityPos = null;
+async function showInterior(k) {
+  if (!interiors.length) return;
+  if (cur < 0) cityPos = { p: camera.position.clone(), yaw, pitch };
+  if (cur >= 0 && intCache[interiors[cur].file]) intCache[interiors[cur].file].visible = false;
+  cur = (k + interiors.length) % interiors.length; const f = interiors[cur];
+  city.visible = false; water.visible = false; curName = f.file.replace('.glb', '') + ' (загрузка…)';
+  if (!intCache[f.file]) { const g = await loader.loadAsync(TILES + '/int/' + f.file); convert(g.scene); scene.add(g.scene); intCache[f.file] = g.scene; }
+  intCache[f.file].visible = true; curName = f.file.replace('.glb', '');
+  const c = new THREE.Vector3((f.min[0] + f.max[0]) / 2, (f.min[1] + f.max[1]) / 2, (f.min[2] + f.max[2]) / 2);
+  if (f.spawn) camera.position.set(f.spawn[0], f.spawn[1], f.spawn[2]); else camera.position.set(c.x, Math.min(f.max[1] - 0.5, f.min[1] + 2.0), c.z); yaw = 0; pitch = -0.1; speed = 6;
+}
+function showCity() {
+  if (cur >= 0 && intCache[interiors[cur].file]) intCache[interiors[cur].file].visible = false;
+  cur = -1; curName = ''; city.visible = true;
+  if (cityPos) { camera.position.copy(cityPos.p); yaw = cityPos.yaw; pitch = cityPos.pitch; speed = 40; }
+}
+
+const keys = {};
+let speed = 40;
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyV' && cur < 0) water.visible = !water.visible; if (e.code === 'KeyI') showInterior(cur + (e.shiftKey ? -1 : 1)); if (e.code === 'KeyO') showCity(); if (e.code === 'KeyR') { camera.position.copy(START.pos); yaw = START.yaw; pitch = START.pitch; } });
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('wheel', e => { speed = THREE.MathUtils.clamp(speed * (e.deltaY < 0 ? 1.2 : 1 / 1.2), 2, 2000); }, { passive: true });
+const start = document.getElementById('start');
+const canvas = renderer.domElement;
+start.addEventListener('click', () => { start.classList.add('hidden'); canvas.requestPointerLock?.(); });
+canvas.addEventListener('click', () => { if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) start.classList.add('hidden'); });
+let dragging = false, lx = 0, ly = 0;
+canvas.addEventListener('mousedown', e => { dragging = true; lx = e.clientX; ly = e.clientY; });
+addEventListener('mouseup', () => dragging = false);
+addEventListener('mousemove', e => {
+  let dx = 0, dy = 0;
+  if (document.pointerLockElement === canvas) { dx = e.movementX; dy = e.movementY; }
+  else if (dragging) { dx = e.clientX - lx; dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; }
+  yaw -= dx * 0.0022; pitch = THREE.MathUtils.clamp(pitch - dy * 0.0022, -1.55, 1.55);
+});
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+const clock = new THREE.Clock(); let fps = 0, acc = 0, frames = 0;
+const fwd = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  camera.rotation.set(pitch, yaw, 0);
+  camera.getWorldDirection(fwd); right.crossVectors(fwd, up).normalize();
+  const v = speed * (keys.ShiftLeft || keys.ShiftRight ? 5 : 1) * dt;
+  if (keys.KeyW || keys.ArrowUp) camera.position.addScaledVector(fwd, v);
+  if (keys.KeyS || keys.ArrowDown) camera.position.addScaledVector(fwd, -v);
+  if (keys.KeyD || keys.ArrowRight) camera.position.addScaledVector(right, v);
+  if (keys.KeyA || keys.ArrowLeft) camera.position.addScaledVector(right, -v);
+  if (keys.Space || keys.KeyE) camera.position.y += v;
+  if (keys.KeyQ || keys.KeyC || keys.ControlLeft) camera.position.y -= v;
+  if (water.userData.tex) { const tt = performance.now() * 1e-5; water.userData.tex.offset.set(tt, tt * 0.6); }
+  renderer.render(scene, camera);
+  frames++; acc += dt; if (acc > 0.5) { fps = Math.round(frames / acc); frames = 0; acc = 0; }
+  const p = camera.position;
+  hud.textContent = `Gangstar Vegas 4 — карта (статичная геометрия, родные текстуры)\n` +
+    `загружено ${loaded}/${total}${failed ? ' (ошибок ' + failed + ')' : ''}  ·  ${(tris / 1e6).toFixed(2)} млн треуг.  ·  ${fps} fps\n` +
+    `скорость ${speed.toFixed(0)} м/с (Shift ×5, колесо)  ·  x ${p.x.toFixed(0)} y ${p.y.toFixed(0)} z ${p.z.toFixed(0)}\n` +
+    `WASD/стрелки — полёт · мышь — обзор · Space/E вверх · Q/C вниз · R — в начало\n` +
+    `I / Shift+I — интерьеры (${interiors.length}) · O — назад в город · V — вода из игры вкл/выкл` + (curName ? `\nинтерьер: ${curName} (${cur + 1}/${interiors.length})` : '');
+  requestAnimationFrame(tick);
+}
+tick();
+</script>
+</body></html>
