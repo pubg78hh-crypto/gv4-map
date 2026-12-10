@@ -16,20 +16,21 @@ body.touch .mob{display:block}
 #joy{position:fixed;left:0;bottom:0;width:45%;height:55%;z-index:5}
 #knob{position:fixed;width:110px;height:110px;border-radius:50%;border:2px solid rgba(255,255,255,.5);background:rgba(255,255,255,.08);display:none;pointer-events:none;z-index:6}
 #knob i{position:absolute;left:35px;top:35px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.55)}
-#btns{position:fixed;right:10px;bottom:14px;z-index:7;display:grid;grid-template-columns:repeat(3,64px);gap:9px}
-#btns div{width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.45);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center}
+#btns{position:fixed;right:10px;bottom:14px;z-index:7;display:grid;grid-template-columns:repeat(3,60px);gap:8px}
+#btns div{width:60px;height:60px;border-radius:50%;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.45);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;text-align:center}
 #btns div.on{background:rgba(232,179,58,.6)}
 #hint{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);color:#fff;background:rgba(0,0,0,.6);padding:6px 12px;border-radius:6px;font-size:14px;display:none;z-index:8;pointer-events:none}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
 </head><body>
 <div id="load"><b>Gangstar Vegas 4</b><div id="bar"><i></i></div><p id="lt">загрузка…</p></div>
-<div id="start"><div>Кликни, чтобы играть<br><small>WASD — идти · Shift — спринт · Alt — шаг · Space — прыжок<br>F — сесть в машину / выйти · G — полёт (Space/C — вверх/вниз)<br>в машине: W/S — газ/тормоз, A/D — руль, Space — ручник · R — респавн · Esc — мышь</small></div></div>
+<div id="start"><div>Кликни, чтобы играть<br><small>WASD — идти · Shift — спринт · Alt — шаг · Space — прыжок<br>F — сесть в машину или самолёт / выйти · G — полёт (Space/C — вверх/вниз) · T — к самолёту в аэропорт<br>машина: W/S — газ/тормоз, A/D — руль, Space — ручник<br>самолёт: W/S — тяга, A/D — крен, Space/C — нос вверх/вниз · R — респавн · Esc — мышь</small></div></div>
 <div id="hud"></div><div id="hint"></div>
 <div id="joy" class="mob"></div><div id="knob"><i></i></div>
 <div id="btns" class="mob">
  <div id="bFly">Полёт</div><div id="bUp">Вверх</div><div id="bJump">Прыжок</div>
- <div id="bCar">Машина</div><div id="bDown">Вниз</div><div id="bRun">Спринт</div>
+ <div id="bCar">Сесть</div><div id="bDown">Вниз</div><div id="bRun">Спринт</div>
+ <div id="bTp">Аэро-<br>порт</div>
 </div>
 <script type="module">
 import * as THREE from 'three';
@@ -38,30 +39,67 @@ import { computeBoundsTree, acceleratedRaycast } from './lib/three-mesh-bvh.modu
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
-const TOUCH = Q0().has('touch') || (navigator.maxTouchPoints > 0 && matchMedia('(pointer:coarse)').matches);
-function Q0(){ return new URLSearchParams(location.search); }
-if (TOUCH) document.body.classList.add('touch');
 const Q = new URLSearchParams(location.search);
+const TOUCH = Q.has('touch') || (navigator.maxTouchPoints > 0 && matchMedia('(pointer:coarse)').matches);
+if (TOUCH) document.body.classList.add('touch');
 const LITE = TOUCH || Q.has('lite');
-const VIEW = LITE ? 1100 : 1e9;
+const MAXT = LITE ? 4 : 99, VIEW = LITE ? 200 : 1000, UNLOAD = LITE ? 450 : 1500, WORKERS = LITE ? 1 : 2;
+const TEXDIR = Q.has('hq') ? 'tex' : LITE ? 'tex_m' : 'tex_d';
+const FOG0 = LITE ? 120 : 400, FOG1 = LITE ? 420 : 1200;
 
-const renderer = new THREE.WebGLRenderer({ antialias: !LITE, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, LITE ? 1.25 : 2));
+const renderer = new THREE.WebGLRenderer({ antialias: !LITE, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, LITE ? 1 : 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 const SKY = 0xa9c9e8;
 const scene = new THREE.Scene(); scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, LITE ? 350 : 700, LITE ? 1300 : 4200);
+scene.fog = new THREE.Fog(SKY, FOG0, FOG1);
 scene.add(new THREE.HemisphereLight(0xe6f1ff, 0x7a6a55, 1.6));
 const sun = new THREE.DirectionalLight(0xfff0d8, 2.2); sun.position.set(0.6, 1, 0.35); scene.add(sun);
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 8000);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.3, FOG1 + 150);
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
+// ---------- sound ----------
+const SND = ['eng_idle', 'eng_low', 'eng_mid', 'eng_high', 'eng_start', 'plane_start', 'plane_idle', 'plane_ride', 'skid'];
+for (let i = 0; i < 10; i++) SND.push('step' + i);
+let actx = null, master = null, noise = null; const buf = {};
+function unlock() {
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  actx = new AC(); master = actx.createGain(); master.gain.value = 0.8; master.connect(actx.destination);
+  noise = actx.createBuffer(1, actx.sampleRate * 0.5, actx.sampleRate);
+  const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+  for (const n of SND) fetch('snd/' + n + '.mp3').then(r => r.arrayBuffer()).then(a => new Promise((ok, no) => actx.decodeAudioData(a, ok, no))).then(b => buf[n] = b).catch(() => {});
+}
+addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
+function one(n, vol = 1, rate = 1) {
+  if (!actx || !buf[n]) return;
+  const s = actx.createBufferSource(); s.buffer = buf[n]; s.playbackRate.value = rate;
+  const g = actx.createGain(); g.gain.value = vol; s.connect(g); g.connect(master); s.start();
+}
+function impact(v) {
+  if (!actx || !noise) return;
+  const s = actx.createBufferSource(); s.buffer = noise; s.playbackRate.value = 0.5 + Math.random() * 0.3;
+  const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700 + 900 * v;
+  const g = actx.createGain(); g.gain.value = Math.min(1.2, v * 1.5); s.connect(f); f.connect(g); g.connect(master); s.start();
+}
+class Loop {
+  constructor(n) { this.n = n; this.s = null; }
+  set(vol, rate = 1) {
+    if (!actx || !buf[this.n]) return;
+    if (!this.s) { this.g = actx.createGain(); this.g.gain.value = 0; this.g.connect(master); this.s = actx.createBufferSource(); this.s.buffer = buf[this.n]; this.s.loop = true; this.s.connect(this.g); this.s.start(); }
+    this.g.gain.setTargetAtTime(vol, actx.currentTime, 0.06); this.s.playbackRate.setTargetAtTime(rate, actx.currentTime, 0.06);
+  }
+}
+const ENG = [['eng_idle', 0], ['eng_low', 0.33], ['eng_mid', 0.66], ['eng_high', 1]].map(([n, c]) => ({ L: new Loop(n), c }));
+const SKID = new Loop('skid'), PIDLE = new Loop('plane_idle'), PRIDE = new Loop('plane_ride');
+
 // ---------- world ----------
-const loader = new GLTFLoader();
-const colliders = [], waterMeshes = [];
-const maxAniso = renderer.capabilities.getMaxAnisotropy();
+const manager = new THREE.LoadingManager();
+manager.setURLModifier(u => u.replace(/(^|\/)tex\//, '$1' + TEXDIR + '/'));
+const loader = new GLTFLoader(manager);
+const colliders = [], waterMeshes = [], near = [];
 function convert(root) {
   root.traverse(o => {
     if (!o.isMesh) return;
@@ -71,32 +109,119 @@ function convert(root) {
     if (s.aoMap) { s.aoMap.colorSpace = THREE.SRGBColorSpace; s.aoMap.needsUpdate = true;
       m = new THREE.MeshBasicMaterial({ color: s.color, map: s.map, lightMap: s.aoMap, lightMapIntensity: 2.2, side: s.side, alphaTest: s.alphaTest, transparent: s.transparent });
     } else m = new THREE.MeshLambertMaterial({ color: s.color, map: s.map, side: s.side, alphaTest: s.alphaTest, transparent: s.transparent });
-    if (s.map) s.map.anisotropy = Math.min(LITE ? 4 : 8, maxAniso);
+    if (s.map) s.map.anisotropy = LITE ? 1 : 4;
     if (s.transparent) { m.blending = THREE.AdditiveBlending; m.depthWrite = false; }
     o.material = m; s.dispose();
-    if (!s.transparent && !(s.alphaTest > 0)) { o.geometry.computeBoundsTree(); o.updateMatrixWorld(true); colliders.push(o); }
+    if (!o.userData.noCol && !s.transparent && !(s.alphaTest > 0)) {
+      o.geometry.computeBoundsTree(); o.updateMatrixWorld(true);
+      o.geometry.computeBoundingBox(); o.userData.box = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+      colliders.push(o);
+    }
   });
 }
 const city = new THREE.Group(); scene.add(city);
-const tiles = {}; let tileList = [], loadedTiles = 0;
+let tileList = [], loadedTiles = 0;
+
+// breakable props: trees / poles split out of the merged tile meshes
+const propGrid = new Map(), CELL = 20, fallen = [];
+const ck = (x, z) => Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
+function splitProps(t, meshes, list) {
+  const per = new Map(), out = [];
+  for (const [kind, x, y, z, h, r, rg] of list) {
+    const prop = { kind, x, y, z, h, r, parts: [], down: false, tile: t };
+    for (const [pi, st, n] of rg) { if (!per.has(pi)) per.set(pi, []); per.get(pi).push({ st, n, prop }); }
+    if (kind !== 'plane') out.push(prop);
+  }
+  for (const [pi, rs] of per) {
+    const m = meshes[pi]; if (!m || !m.geometry.index) continue;
+    const g = m.geometry, src = g.index.array, C = src.constructor;
+    rs.sort((a, b) => a.st - b.st);
+    const keep = new C(src.length), pidx = new C(src.length); let k = 0, q = 0, cur = 0; const mine = [];
+    for (const r of rs) {
+      if (r.st < cur || r.st + r.n > src.length) continue;
+      keep.set(src.subarray(cur, r.st), k); k += r.st - cur;
+      if (r.prop.kind !== 'plane') { pidx.set(src.subarray(r.st, r.st + r.n), q); const part = { start: q, count: r.n }; r.prop.parts.push(part); mine.push(part); q += r.n; }
+      cur = r.st + r.n;
+    }
+    keep.set(src.subarray(cur), k); k += src.length - cur;
+    g.setIndex(new THREE.BufferAttribute(keep.slice(0, k), 1));
+    if (q) {
+      const pg = new THREE.BufferGeometry(); for (const n in g.attributes) pg.setAttribute(n, g.attributes[n]);
+      pg.setIndex(new THREE.BufferAttribute(pidx.slice(0, q), 1));
+      const pm = new THREE.Mesh(pg, m.material); pm.userData.noCol = true; m.parent.add(pm);
+      for (const part of mine) part.mesh = pm;
+    }
+  }
+  for (const p of out) { const key = ck(p.x, p.z); if (!propGrid.has(key)) propGrid.set(key, []); propGrid.get(key).push(p); }
+  return out;
+}
+function propsNear(x, z, rad, fn) {
+  const x0 = Math.floor((x - rad) / CELL), x1 = Math.floor((x + rad) / CELL), z0 = Math.floor((z - rad) / CELL), z1 = Math.floor((z + rad) / CELL);
+  for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const L = propGrid.get(i + ',' + j); if (L) for (const p of L) if (!p.down) fn(p); }
+}
+function knock(p, dir, speed) {
+  if (p.down) return; p.down = true;
+  const piv = new THREE.Group(); piv.position.set(p.x, p.y, p.z);
+  for (const part of p.parts) {
+    if (!part.mesh) continue;
+    const g = part.mesh.geometry, ia = g.index, ng = new THREE.BufferGeometry();
+    for (const n in g.attributes) ng.setAttribute(n, g.attributes[n]);
+    ng.setIndex(new THREE.BufferAttribute(ia.array.slice(part.start, part.start + part.count), 1));
+    const mm = new THREE.Mesh(ng, part.mesh.material); mm.position.set(-p.x, -p.y, -p.z); mm.frustumCulled = false; piv.add(mm);
+    ia.array.fill(ia.array[part.start], part.start, part.start + part.count);
+    if (ia.clearUpdateRanges) ia.clearUpdateRanges(); ia.addUpdateRange(part.start, part.count); ia.needsUpdate = true;
+  }
+  city.add(piv);
+  const d = dir.clone().setY(0); if (d.lengthSq() < 1e-6) d.set(1, 0, 0); d.normalize();
+  fallen.push({ piv, ax: new THREE.Vector3(d.z, 0, -d.x), ang: 0, w: 0.4 + speed * 0.05, t: 0, tile: p.tile });
+  impact(Math.min(1, speed / 20) * (p.kind === 'tree' ? 0.8 : 1));
+}
+function updateFallen(dt) {
+  for (let i = fallen.length - 1; i >= 0; i--) {
+    const f = fallen[i]; f.t += dt;
+    if (f.ang < 1.45) { f.w += 4 * Math.sin(f.ang + 0.15) * dt; f.ang = Math.min(1.45, f.ang + f.w * dt); f.piv.quaternion.setFromAxisAngle(f.ax, f.ang); }
+    if (f.t > 40) { city.remove(f.piv); f.piv.children.forEach(m => m.geometry.setIndex(null)); fallen.splice(i, 1); }
+  }
+}
+function hitProps(pos, fw, speed, len, rad) {
+  if (speed < 2.5) return 0;
+  let hits = 0;
+  propsNear(pos.x, pos.z, len + 6, p => {
+    if (p.y > pos.y + 2.5 || p.y + p.h < pos.y - 1) return;
+    const dx = p.x - pos.x, dz = p.z - pos.z, a = dx * fw.x + dz * fw.z, l = Math.abs(dx * fw.z - dz * fw.x);
+    if (Math.abs(a) < len + 0.4 && l < rad + 0.4) { knock(p, fw.clone().multiplyScalar(Math.sign(speed)), Math.abs(speed)); hits++; }
+  });
+  return hits;
+}
+
 async function loadTile(t) {
   if (t.state) return; t.state = 'loading';
-  try { const g = await loader.loadAsync('tiles/' + t.file); g.scene.updateMatrixWorld(true); convert(g.scene); city.add(g.scene); t.scene = g.scene; t.state = 'ready'; loadedTiles++; }
-  catch (e) { console.error(t.file, e); t.state = 'fail'; }
+  try {
+    const [g, props] = await Promise.all([loader.loadAsync('tiles/' + t.file), t.nprops ? fetch('tiles/' + t.file.replace('.glb', '.props.json')).then(r => r.json()) : []]);
+    if (t.state !== 'loading') { g.scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); return; }
+    const meshes = []; g.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
+    t.props = splitProps(t, meshes, props);
+    g.scene.updateMatrixWorld(true); convert(g.scene); city.add(g.scene); t.scene = g.scene; t.state = 'ready'; loadedTiles++;
+    refreshNear();
+  } catch (e) { console.error(t.file, e); t.state = 'fail'; }
 }
 function unloadTile(t) {
+  if (t.state === 'loading') { t.state = null; return; }
   if (t.state !== 'ready') return;
-  t.scene.traverse(o => { if (o.isMesh) { const i = colliders.indexOf(o); if (i >= 0) colliders.splice(i, 1); o.geometry.dispose(); o.material.map && o.material.map.dispose(); o.material.lightMap && o.material.lightMap.dispose(); o.material.dispose(); } });
-  city.remove(t.scene); t.scene = null; t.state = null; loadedTiles--;
+  t.scene.traverse(o => { if (o.isMesh) { const i = colliders.indexOf(o); if (i >= 0) colliders.splice(i, 1); o.geometry.disposeBoundsTree && o.geometry.boundsTree && o.geometry.disposeBoundsTree(); o.geometry.dispose(); o.material.map && o.material.map.dispose(); o.material.lightMap && o.material.lightMap.dispose(); o.material.dispose(); } });
+  for (const p of t.props || []) { const L = propGrid.get(ck(p.x, p.z)); if (L) { const i = L.indexOf(p); if (i >= 0) L.splice(i, 1); } }
+  for (let i = fallen.length - 1; i >= 0; i--) if (fallen[i].tile === t) { city.remove(fallen[i].piv); fallen.splice(i, 1); }
+  city.remove(t.scene); t.scene = null; t.props = null; t.state = null; loadedTiles--;
+  refreshNear();
 }
 let streaming = false;
 async function stream(center) {
   if (streaming) return; streaming = true;
-  const want = tileList.map(t => [t, Math.hypot(t.cx - center.x, t.cz - center.z)]).sort((a, b) => a[1] - b[1]);
-  for (const [t, d] of want) if (LITE && d > VIEW + 600) unloadTile(t);
-  const todo = want.filter(([t, d]) => d < VIEW && !t.state).map(x => x[0]);
+  const want = tileList.map(t => [t, Math.hypot(Math.max(Math.abs(t.cx - center.x) - t.hx, 0), Math.max(Math.abs(t.cz - center.z) - t.hz, 0))]).sort((a, b) => a[1] - b[1]);
+  want.forEach(([t, d], r) => { if (d > UNLOAD || r >= MAXT + 1) unloadTile(t); });
+  const todo = want.filter(([t, d], r) => d < VIEW && r < MAXT && !t.state).map(x => x[0]);
   let i = 0; const worker = async () => { while (i < todo.length) await loadTile(todo[i++]); };
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all(Array.from({ length: WORKERS }, worker));
   streaming = false;
 }
 const water = new THREE.Group(); scene.add(water); let waterTex = null;
@@ -110,38 +235,53 @@ loader.loadAsync('tiles/water.glb').then(g => {
 
 const rc = new THREE.Raycaster(); rc.firstHitOnly = true;
 const _n = new THREE.Vector3();
-function cast(o, d, far, list = colliders) {
-  rc.set(o, d); rc.far = far; const h = rc.intersectObjects(list, false)[0];
+const focus = new THREE.Vector3();
+function refreshNear() { near.length = 0; for (const o of colliders) if (o.userData.box.distanceToPoint(focus) < 110) near.push(o); }
+function cast(o, d, far, list) {
+  rc.set(o, d); rc.far = far; const h = rc.intersectObjects(list || (far > 60 ? colliders : near), false)[0];
   if (h) { h.n = _n.copy(h.face.normal).transformDirection(h.object.matrixWorld).clone(); if (h.n.dot(d) > 0) h.n.negate(); }
   return h || null;
 }
-const DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0), ROTPI = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI);
 function groundY(x, y, z, far = 4) { const h = cast(new THREE.Vector3(x, y, z), DOWN, far); return h ? h.point.y : null; }
 function waterY(x, y, z) { const h = cast(new THREE.Vector3(x, y + 50, z), DOWN, 200, waterMeshes); return h ? h.point.y : null; }
 
 // ---------- player ----------
 const SPAWN = new THREE.Vector3(348.1, 7.3, 189.7);
-const player = { pos: SPAWN.clone(), vel: new THREE.Vector3(), onGround: false, yaw: 0, model: null, mixer: null, acts: {}, cur: null, mode: 'walk', swim: false, lastSafe: SPAWN.clone() };
-function play(name, fade = 0.2, ts = 1) {
+const player = { pos: SPAWN.clone(), vel: new THREE.Vector3(), onGround: false, yaw: 0, model: null, mixer: null, acts: {}, cur: null, mode: 'walk', swim: false, lastSafe: SPAWN.clone(), stepPh: 0, airT: 0, anim: null };
+const BIP = {};
+function play(name, fade = 0.2, ts = 1, force = false) {
   const a = player.acts[name]; if (!a) return; a.timeScale = ts;
-  if (player.cur === a) return;
-  a.reset().play(); if (player.cur) a.crossFadeFrom(player.cur, fade, false); player.cur = a;
+  if (player.cur === a && !force) return;
+  a.reset().play(); if (player.cur && player.cur !== a) a.crossFadeFrom(player.cur, fade, false); player.cur = a;
 }
-// ---------- car ----------
-const car = { group: new THREE.Group(), body: new THREE.Group(), wheels: [], pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, yawRate: 0, steer: 0, ready: false, seat: new THREE.Vector3(), r: 0.33, tilt: new THREE.Quaternion(), vy: 0, air: false };
+// ---------- vehicles ----------
+const car = { name: 'Mustang', group: new THREE.Group(), body: new THREE.Group(), wheels: [], pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, yawRate: 0, steer: 0, ready: false, seat: new THREE.Vector3(), r: 0.33, tilt: new THREE.Quaternion(), vy: 0, speed: 0 };
 car.group.add(car.body); scene.add(car.group);
+const plane = { name: 'Cessna', group: new THREE.Group(), pos: new THREE.Vector3(558.37, 7.04, -396.76), yaw: 0.54, pitch: 0, roll: 0, speed: 0, thr: 0, vy: 0, ground: true, ready: false, seat: new THREE.Vector3(), door: new THREE.Vector3() };
+scene.add(plane.group);
 const S = 0.28;
+const lam = m => new THREE.MeshLambertMaterial({ map: m.map, transparent: m.transparent, opacity: m.transparent ? 0.45 : 1, side: THREE.DoubleSide, color: m.color });
+function bipAt(name, t) {
+  const m = player.model, a = player.acts[name], bip = m.getObjectByName('Bip01');
+  player.mixer.stopAllAction(); a.reset().play(); a.time = t; player.mixer.update(0);
+  m.position.set(0, 0, 0); m.quaternion.identity(); m.updateMatrixWorld(true);
+  const v = bip.getWorldPosition(new THREE.Vector3()); player.mixer.stopAllAction(); return v;
+}
 const assets = Promise.all([
   loader.loadAsync('game/player.glb').then(g => {
     player.model = g.scene; scene.add(g.scene);
     g.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.material = new THREE.MeshLambertMaterial({ map: o.material.map, side: THREE.DoubleSide }); } });
     player.mixer = new THREE.AnimationMixer(g.scene);
-    for (const c of g.animations) { const a = player.mixer.clipAction(c); if (c.name === 'jump') { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } player.acts[c.name] = a; }
-    play('idle', 0);
+    for (const c of g.animations) { const a = player.mixer.clipAction(c); if (['jump', 'enter', 'exit', 'penter'].includes(c.name)) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } player.acts[c.name] = a; }
+    BIP.drive = bipAt('drive', 0);
+    BIP.enterEnd = bipAt('enter', player.acts.enter.getClip().duration - 0.001);
+    BIP.exitStart = bipAt('exit', 0);
+    player.cur = null; play('idle', 0);
   }),
   Promise.all([loader.loadAsync('game/car.glb'), fetch('game/car.json').then(r => r.json())]).then(([g, J]) => {
     const root = g.scene; root.scale.setScalar(S); car.body.add(root);
-    root.traverse(o => { if (o.isMesh) o.material = new THREE.MeshLambertMaterial({ map: o.material.map, transparent: o.material.transparent, opacity: o.material.transparent ? 0.45 : 1, side: THREE.DoubleSide, color: o.material.color }); });
+    root.traverse(o => { if (o.isMesh) o.material = lam(o.material); });
     for (const k of ['FL', 'FR', 'RL', 'RR']) {
       const w = root.getObjectByName('GV4_Wheel' + k); const piv = new THREE.Group();
       const c = J.parts['GV4_Wheel' + k].center; piv.position.set(c[0] * S, c[1] * S, c[2] * S);
@@ -149,40 +289,51 @@ const assets = Promise.all([
       car.wheels.push({ key: k, piv, mesh: w, rest: piv.position.clone(), front: k[0] === 'F', comp: 0, ground: false, spin: 0 });
     }
     car.r = J.parts.GV4_WheelFL.size[1] / 2 * S;
-    car.seat.set(J.seat[0] * S, J.seat[1] * S - 0.55, J.seat[2] * S);
+    car.seat.set(J.seat[0] * S, J.seat[1] * S, J.seat[2] * S);
+    car.out = new THREE.Vector3(Math.sign(J.seat[0]) || -1, 0, 0);
     car.ready = true;
+  }),
+  Promise.all([loader.loadAsync('game/plane.glb'), fetch('game/plane.json').then(r => r.json())]).then(([g, J]) => {
+    g.scene.traverse(o => { if (o.isMesh) o.material = lam(o.material); });
+    plane.group.add(g.scene);
+    plane.seat.fromArray(J.seat); plane.door.fromArray(J.door); plane.out = new THREE.Vector3(Math.sign(J.door[0]) || -1, 0, 0);
+    plane.ready = true; placePlane();
   })
 ]);
+function placePlane() {
+  plane.group.position.copy(plane.pos);
+  plane.group.quaternion.setFromEuler(new THREE.Euler(plane.pitch, plane.yaw, -plane.roll, 'YXZ'));
+}
 
 // ---------- input ----------
 const keys = {}; let yaw = Math.PI * 0.8, pitch = -0.25, locked = false;
-const touch = { move: new THREE.Vector2(), look: null, run: false, jump: false, up: false, down: false };
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyF') toggleCar(); if (e.code === 'KeyG') toggleFly(); if (e.code === 'KeyR') respawn(); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
+const touch = { move: new THREE.Vector2(), run: false, jump: false, up: false, down: false };
+addEventListener('keydown', e => { keys[e.code] = true; if (e.repeat) return; if (e.code === 'KeyF') toggleVehicle(); if (e.code === 'KeyG') toggleFly(); if (e.code === 'KeyR') respawn(); if (e.code === 'KeyT') toPlane(); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
 addEventListener('keyup', e => { keys[e.code] = false; });
 const startEl = document.getElementById('start');
-startEl.onclick = () => { if (!TOUCH) renderer.domElement.requestPointerLock(); startEl.style.display = 'none'; };
+startEl.onclick = () => { unlock(); if (!TOUCH) renderer.domElement.requestPointerLock(); startEl.style.display = 'none'; };
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === renderer.domElement; if (!locked && !TOUCH) startEl.style.display = 'flex'; });
-addEventListener('mousemove', e => { if (!locked) return; yaw -= e.movementX * 0.0025; pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0022, -1.35, 0.9); });
+addEventListener('mousemove', e => { if (!locked) return; yaw -= e.movementX * 0.0025; pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0022, -1.35, 0.9); lookT = 2; });
 addEventListener('wheel', e => { camDist = THREE.MathUtils.clamp(camDist * (e.deltaY > 0 ? 1.1 : 0.9), 2, 30); });
-let camDist = 4.6;
-// touch: joystick (left), look (right)
+let camDist = 4.6, lookT = 0;
 const joy = document.getElementById('joy'), knob = document.getElementById('knob'); let joyId = null, jx = 0, jy = 0;
 joy.addEventListener('pointerdown', e => { joyId = e.pointerId; jx = e.clientX; jy = e.clientY; knob.style.display = 'block'; knob.style.left = (jx - 55) + 'px'; knob.style.top = (jy - 55) + 'px'; joy.setPointerCapture(e.pointerId); });
-joy.addEventListener('pointermove', e => { if (e.pointerId !== joyId) return; let dx = (e.clientX - jx) / 50, dy = (e.clientY - jy) / 50; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; } touch.move.set(dx, -dy); knob.firstChild.style.transform = `translate(${dx * 35}px,${dy * 35}px)`; });
+joy.addEventListener('pointermove', e => { if (e.pointerId !== joyId) return; let dx = e.clientX - jx, dy = e.clientY - jy; const l = Math.hypot(dx, dy), m = 50; if (l > m) { dx *= m / l; dy *= m / l; } touch.move.set(dx / m, -dy / m); knob.firstChild.style.transform = `translate(${dx}px,${dy}px)`; });
 const joyEnd = e => { if (e.pointerId !== joyId) return; joyId = null; touch.move.set(0, 0); knob.style.display = 'none'; knob.firstChild.style.transform = ''; };
 joy.addEventListener('pointerup', joyEnd); joy.addEventListener('pointercancel', joyEnd);
 const lookPts = {};
 renderer.domElement.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') lookPts[e.pointerId] = [e.clientX, e.clientY]; });
-renderer.domElement.addEventListener('pointermove', e => { const p = lookPts[e.pointerId]; if (!p) return; yaw -= (e.clientX - p[0]) * 0.006; pitch = THREE.MathUtils.clamp(pitch - (e.clientY - p[1]) * 0.005, -1.35, 0.9); p[0] = e.clientX; p[1] = e.clientY; });
+renderer.domElement.addEventListener('pointermove', e => { const p = lookPts[e.pointerId]; if (!p) return; yaw -= (e.clientX - p[0]) * 0.006; pitch = THREE.MathUtils.clamp(pitch - (e.clientY - p[1]) * 0.005, -1.35, 0.9); p[0] = e.clientX; p[1] = e.clientY; lookT = 2; });
 const lookEnd = e => { delete lookPts[e.pointerId]; };
 renderer.domElement.addEventListener('pointerup', lookEnd); renderer.domElement.addEventListener('pointercancel', lookEnd);
-function btn(id, down, up) { const el = document.getElementById(id); el.addEventListener('pointerdown', e => { e.preventDefault(); down(el); }); if (up) { el.addEventListener('pointerup', () => up(el)); el.addEventListener('pointercancel', () => up(el)); } }
+function btn(id, down, up) { const el = document.getElementById(id); el.addEventListener('pointerdown', e => { e.preventDefault(); unlock(); down(el); }); if (up) { el.addEventListener('pointerup', () => up(el)); el.addEventListener('pointercancel', () => up(el)); } }
 btn('bRun', el => { touch.run = !touch.run; el.classList.toggle('on', touch.run); });
 btn('bJump', () => touch.jump = true, () => touch.jump = false);
 btn('bUp', () => touch.up = true, () => touch.up = false);
 btn('bDown', () => touch.down = true, () => touch.down = false);
-btn('bCar', () => toggleCar());
+btn('bCar', () => toggleVehicle());
 btn('bFly', () => toggleFly());
+btn('bTp', () => toPlane());
 
 function inputMove() {
   const v = new THREE.Vector2((keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0));
@@ -192,24 +343,69 @@ function inputMove() {
 }
 const hint = document.getElementById('hint');
 function toggleFly() {
-  if (player.mode === 'car') return;
+  if (player.mode !== 'walk' && player.mode !== 'fly') return;
   player.mode = player.mode === 'fly' ? 'walk' : 'fly'; player.vel.set(0, 0, 0);
   document.getElementById('bFly').classList.toggle('on', player.mode === 'fly');
 }
-function toggleCar() {
-  if (!car.ready) return;
-  if (player.mode === 'car') {
-    player.mode = 'walk';
-    const side = new THREE.Vector3(-Math.cos(car.yaw), 0, Math.sin(car.yaw));
-    player.pos.copy(car.pos).addScaledVector(side, 1.6); player.pos.y += 1.5; player.vel.set(0, 0, 0);
-    yaw = car.yaw + Math.PI; document.getElementById('bCar').classList.remove('on');
-  } else if (player.pos.distanceTo(car.pos) < 6.5) {
-    if (player.mode === 'fly') toggleFly();
-    player.mode = 'car'; play('drive', 0.15); document.getElementById('bCar').classList.add('on');
+const vehPos = v => v === car ? car.pos : plane.pos;
+function nearVehicle() {
+  let best = null, bd = 1e9;
+  if (car.ready) { const d = player.pos.distanceTo(car.pos); if (d < 5 && d < bd) { best = car; bd = d; } }
+  if (plane.ready) { const d = player.pos.distanceTo(plane.pos); if (d < 8 && d < bd) { best = plane; bd = d; } }
+  return best;
+}
+function seatPlayer(v, bip) {
+  const q = v.group.quaternion, R = q.clone().multiply(ROTPI);
+  const sw = v.seat.clone().applyQuaternion(q).add(v.group.position);
+  player.model.quaternion.copy(R); player.model.position.copy(sw).sub(bip.clone().applyQuaternion(R));
+  player.pos.copy(sw);
+}
+function toggleVehicle() {
+  if (player.mode === 'anim') return;
+  if (player.mode === 'car' || player.mode === 'plane') {
+    const v = player.mode === 'car' ? car : plane;
+    document.getElementById('bCar').classList.remove('on');
+    if (v === car && Math.abs(car.speed) < 6) { player.mode = 'anim'; player.anim = { kind: 'exit', veh: car, t: 0, dur: player.acts.exit.getClip().duration }; play('exit', 0.15, 1, true); one('step0', 0.4, 0.7); return; }
+    const out = v.out.clone().applyQuaternion(v.group.quaternion); out.y = 0; out.normalize();
+    player.pos.copy(v.group.position).addScaledVector(out, v === plane ? 2.4 : 1.8); player.pos.y += v === plane && plane.ground ? 0.3 : 1.2;
+    const g = groundY(player.pos.x, player.pos.y + 2, player.pos.z, 5); if (g !== null) player.pos.y = g;
+    player.vel.set(0, v === plane ? plane.vy : 0, 0); if (v === plane && !plane.ground) player.vel.addScaledVector(fwdOf(plane), plane.speed * 0.6);
+    player.mode = 'walk'; yaw = (v === car ? car.yaw : plane.yaw) + Math.PI;
+    return;
   }
+  const v = nearVehicle(); if (!v) return;
+  if (player.mode === 'fly') toggleFly();
+  document.getElementById('bCar').classList.add('on');
+  if (v === car) { player.mode = 'anim'; player.anim = { kind: 'enter', veh: car, t: 0, dur: player.acts.enter.getClip().duration }; play('enter', 0.15, 1, true); one('eng_start', 0.7); }
+  else { player.mode = 'plane'; play('drive', 0.2); one('plane_start', 0.6); }
+}
+function updateAnim(dt) {
+  const A = player.anim; A.t += dt;
+  if (A.kind === 'enter') {
+    seatPlayer(A.veh, BIP.enterEnd);
+    if (A.t >= A.dur) { player.mode = 'car'; play('drive', 0.12); }
+  } else {
+    seatPlayer(A.veh, BIP.exitStart);
+    const k = Math.min(1, A.t / A.dur), s = k * k * (3 - 2 * k);
+    const out = A.veh.out.clone().applyQuaternion(A.veh.group.quaternion); out.y = 0; out.normalize();
+    player.model.position.addScaledVector(out, s * 1.25);
+    if (A.t >= A.dur) {
+      player.pos.copy(player.model.position); const g = groundY(player.pos.x, player.pos.y + 1.5, player.pos.z, 4); if (g !== null) player.pos.y = g;
+      player.vel.set(0, 0, 0); player.mode = 'walk'; player.yaw = car.yaw + Math.PI; play('idle', 0.2);
+    }
+  }
+}
+function toPlane() {
+  if (!plane.ready || player.mode !== 'walk' && player.mode !== 'fly') return;
+  const out = plane.out.clone().applyQuaternion(plane.group.quaternion); out.y = 0; out.normalize();
+  player.pos.copy(plane.pos).addScaledVector(out, 4); player.pos.y += 1.5; player.vel.set(0, 0, 0);
+  if (player.mode === 'fly') toggleFly();
+  focus.copy(player.pos); stream(player.pos);
 }
 function respawn() {
   if (player.mode === 'car') { placeCar(car.pos.x, car.pos.y + 30, car.pos.z, car.yaw); return; }
+  if (player.mode === 'plane') { plane.pos.y += 40; plane.vy = 0; plane.pitch = 0; plane.roll = 0; plane.speed = Math.max(plane.speed, 40); plane.ground = false; return; }
+  if (player.mode === 'anim') return;
   player.pos.copy(player.lastSafe); player.pos.y += 1; player.vel.set(0, 0, 0);
 }
 function placeCar(x, y, z, h) {
@@ -245,14 +441,12 @@ function updatePlayer(dt) {
   if (player.mode === 'fly') {
     let sp = keys.ShiftLeft || keys.ShiftRight || touch.run ? 120 : 35;
     const vert = (keys.Space || keys.KeyE || touch.up ? 1 : 0) - (keys.KeyC || keys.KeyQ || touch.down ? 1 : 0);
-    const look = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(-pitch) * 0, -Math.cos(yaw) * Math.cos(pitch));
     const v = new THREE.Vector3().addScaledVector(fw, mv.y * sp).addScaledVector(rt, mv.x * sp); v.y += vert * sp * 0.6;
     player.vel.lerp(v, 1 - Math.exp(-4 * dt)); p.addScaledVector(player.vel, dt);
     const g = groundY(p.x, p.y + 2, p.z, 2.5); if (g !== null && p.y < g + 0.5) p.y = g + 0.5;
     if (player.vel.lengthSq() > 4) player.yaw = Math.atan2(player.vel.x, player.vel.z);
     play('fly', 0.3); return;
   }
-  // walk / run
   const sprint = keys.ShiftLeft || keys.ShiftRight || touch.run, slow = keys.AltLeft || keys.AltRight || (TOUCH && mag < 0.55 && mag > 0);
   const speed = player.swim ? 2.6 : sprint ? 8.2 : slow ? 1.8 : 5.4;
   const target = want.multiplyScalar(speed * (TOUCH ? Math.min(1, mag * 1.6) : 1));
@@ -263,15 +457,27 @@ function updatePlayer(dt) {
   player.swim = wy !== null && p.y < wy - 1.15;
   if (player.swim) { player.vel.y += (((wy - 1.25) - p.y) * 6 - player.vel.y) * Math.min(1, 6 * dt); }
   else player.vel.y -= GRAV * dt;
-  if ((keys.Space || touch.jump) && player.onGround) { player.vel.y = 7.2; player.onGround = false; play('jump', 0.1, 1); }
+  if ((keys.Space || touch.jump) && player.onGround) { player.vel.y = 7.2; player.onGround = false; play('jump', 0.1, 1); one('step' + (Math.random() * 10 | 0), 0.35, 0.9); }
   const d = new THREE.Vector3(player.vel.x * dt, 0, player.vel.z * dt);
   moveWithWalls(p, d, [STEP + 0.1, 1.0, 1.6], RADIUS);
+  propsNear(p.x, p.z, 2, q => {
+    if (p.y < q.y - 1 || p.y > q.y + q.h) return;
+    const dx = p.x - q.x, dz = p.z - q.z, l = Math.hypot(dx, dz), m = RADIUS + 0.28;
+    if (l < m && l > 1e-4) { p.x = q.x + dx / l * m; p.z = q.z + dz / l * m; }
+  });
+  const vy0 = player.vel.y;
   p.y += player.vel.y * dt;
   const h = cast(new THREE.Vector3(p.x, p.y + 1.2, p.z), DOWN, 1.2 + (player.onGround ? STEP + 0.3 : 0.05) - Math.min(player.vel.y * dt, 0));
+  const was = player.onGround;
   if (h && player.vel.y <= 0.5 && h.n.y > 0.5) { p.y = h.point.y; player.vel.y = 0; player.onGround = true; player.lastSafe.copy(p); }
   else player.onGround = false;
+  if (!was && player.onGround && vy0 < -5) one('step' + (Math.random() * 10 | 0), Math.min(1, -vy0 / 12), 0.8);
   if (p.y < -60) respawn();
   const hs = Math.hypot(player.vel.x, player.vel.z);
+  if (player.onGround && hs > 0.5) {
+    player.stepPh += hs * dt / (hs < 2.6 ? 0.75 : hs < 6.8 ? 1.35 : 1.75);
+    if (player.stepPh >= 1) { player.stepPh -= 1; one('step' + (Math.random() * 10 | 0), hs < 2.6 ? 0.25 : 0.45, 0.9 + Math.random() * 0.2); }
+  }
   if (hs > 0.3) player.yaw = lerpAngle(player.yaw, Math.atan2(player.vel.x, player.vel.z), 1 - Math.exp(-12 * dt));
   if (player.swim) play(hs > 0.5 ? 'swim' : 'swimidle', 0.3);
   else if (!player.onGround) { if (player.cur !== player.acts.jump) play('jump', 0.15); }
@@ -283,13 +489,14 @@ function updatePlayer(dt) {
 function lerpAngle(a, b, t) { let d = ((b - a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; return a + d * t; }
 
 const SUSP = 0.32, K = 34, C = 4.2;
+let carThrottle = 0;
 function updateCar(dt) {
   if (!car.ready) return;
   const driving = player.mode === 'car';
   const mv = driving ? inputMove() : new THREE.Vector2();
   const throttle = mv.y, steerIn = -mv.x, hand = driving && (keys.Space || touch.jump);
+  carThrottle = throttle;
   const fw = new THREE.Vector3(-Math.sin(car.yaw), 0, -Math.cos(car.yaw)), rt = new THREE.Vector3(Math.cos(car.yaw), 0, -Math.sin(car.yaw));
-  // suspension
   let nGround = 0, supF = 0; const nrm = new THREE.Vector3();
   const rot = new THREE.Quaternion().setFromAxisAngle(UP, car.yaw).premultiply(car.tilt);
   for (const w of car.wheels) {
@@ -302,79 +509,130 @@ function updateCar(dt) {
     } else w.comp = 0;
     w.piv.position.y = w.rest.y + SUSP - (w.ground ? (SUSP * 2 - w.comp) : SUSP * 1.6) + SUSP * 0.6;
   }
-  car.vy += (supF / 4 * 9.81 / 9.81 * (nGround ? 1 : 0) - GRAV) * dt;
+  car.vy += (supF / 4 * (nGround ? 1 : 0) - GRAV) * dt;
   if (nGround) car.vy *= Math.exp(-2 * dt);
-  // drive
   let vf = car.vel.dot(fw), vl = car.vel.dot(rt);
   if (nGround >= 2) {
     const maxF = 46, maxR = 14;
     if (throttle > 0) vf += (vf < -0.5 ? 20 : 9.5 * (1 - Math.max(0, vf) / maxF)) * throttle * dt;
-    else if (throttle < 0) vf += (vf > 0.5 ? -20 : -6 * (1 - Math.max(0, -vf) / maxR)) * -throttle * dt * 1;
-    else vf *= Math.exp(-0.35 * dt);
+    else if (throttle < 0) vf += (vf > 0.5 ? -20 : -6 * (1 - Math.max(0, -vf) / maxR)) * -throttle * dt;
+    else vf *= Math.exp(-(driving ? 0.35 : 3) * dt);
     if (hand) vf *= Math.exp(-1.6 * dt);
     const grip = hand ? 1.2 : 9; vl *= Math.exp(-grip * dt);
     const steerMax = 0.6 / (1 + Math.abs(vf) * 0.045);
     car.steer += (steerIn * steerMax - car.steer) * Math.min(1, 7 * dt);
-    const wb = 2.6;
-    const targetRate = vf / wb * Math.tan(car.steer) * (hand ? 1.35 : 1);
+    const targetRate = vf / 2.6 * Math.tan(car.steer) * (hand ? 1.35 : 1);
     car.yawRate += (targetRate - car.yawRate) * Math.min(1, (hand ? 3 : 9) * dt);
   } else car.yawRate *= Math.exp(-0.5 * dt);
+  car.slip = Math.abs(vl) + (hand && Math.abs(vf) > 5 ? 4 : 0);
   car.yaw += car.yawRate * dt;
   const fw2 = new THREE.Vector3(-Math.sin(car.yaw), 0, -Math.cos(car.yaw)), rt2 = new THREE.Vector3(Math.cos(car.yaw), 0, -Math.sin(car.yaw));
+  if (hitProps(car.pos.clone().addScaledVector(fw2, Math.sign(vf) * 1.6), fw2, vf, 1.4, 1.05)) vf *= 0.82;
   car.vel.copy(fw2).multiplyScalar(vf).addScaledVector(rt2, vl);
-  vf -= vf * 0.0015 * Math.abs(vf) * dt;
-  // walls
   const d = new THREE.Vector3(car.vel.x * dt, 0, car.vel.z * dt);
   const before = d.clone();
   moveWithWalls(car.pos, d, [0.55, 1.0], 2.3);
-  if (d.lengthSq() < before.lengthSq() * 0.8 && before.lengthSq() > 1e-6) car.vel.multiplyScalar(0.55);
+  if (d.lengthSq() < before.lengthSq() * 0.8 && before.lengthSq() > 1e-6) { if (Math.abs(vf) > 7 && !car.bumped) impact(Math.min(1, Math.abs(vf) / 30)); car.bumped = true; car.vel.multiplyScalar(0.55); } else car.bumped = false;
   car.pos.y += car.vy * dt;
-  // keep above ground
   const gc = cast(new THREE.Vector3(car.pos.x, car.pos.y + 1.5, car.pos.z), DOWN, 2.0);
   if (gc && car.pos.y < gc.point.y + 0.15) { car.pos.y = gc.point.y + 0.15; car.vy = Math.max(car.vy, 0); }
   const wy = waterY(car.pos.x, car.pos.y, car.pos.z);
   if ((wy !== null && car.pos.y < wy - 1.5) || car.pos.y < -60) { if (car.safe) placeCar(car.safe.x, car.safe.y + 5, car.safe.z, car.yaw); }
   else if (nGround >= 3 && Math.abs(vf) < 25) car.safe = car.pos.clone();
-  // tilt toward ground normal
   const tq = new THREE.Quaternion();
   if (nGround) { nrm.normalize(); tq.setFromUnitVectors(UP, nrm); }
   car.tilt.slerp(tq, 1 - Math.exp(-(nGround ? 8 : 1) * dt));
   car.group.position.copy(car.pos); car.group.quaternion.setFromAxisAngle(UP, car.yaw).premultiply(car.tilt);
-  for (const w of car.wheels) {
-    w.spin -= vf * dt / car.r; w.mesh.rotation.set(w.spin, 0, 0);
-    w.piv.rotation.y = w.front ? car.steer : 0;
-  }
+  for (const w of car.wheels) { w.spin -= vf * dt / car.r; w.mesh.rotation.set(w.spin, 0, 0); w.piv.rotation.y = w.front ? car.steer : 0; }
   car.speed = vf;
+}
+const fwdOf = v => new THREE.Vector3(-Math.sin(v.yaw) * Math.cos(v.pitch), Math.sin(v.pitch), -Math.cos(v.yaw) * Math.cos(v.pitch));
+function updatePlane(dt) {
+  if (!plane.ready) return;
+  const on = player.mode === 'plane';
+  let thrIn = 0, steer = 0, pIn = 0;
+  if (on) {
+    if (touch.move.lengthSq() > 0.01) { steer = touch.move.x; pIn = touch.move.y; }
+    else { steer = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0); pIn = (keys.Space || keys.ArrowUp ? 1 : 0) - (keys.KeyC || keys.ArrowDown ? 1 : 0); }
+    thrIn = (keys.KeyW || touch.up ? 1 : 0) - (keys.KeyS || touch.down ? 1 : 0);
+  }
+  plane.thr = THREE.MathUtils.clamp(plane.thr + thrIn * 0.45 * dt, 0, 1);
+  if (!on) plane.thr = Math.max(0, plane.thr - dt * 0.5);
+  const VR = 30;
+  plane.speed += ((plane.thr * 88 - plane.speed) * 0.22 - Math.sin(plane.pitch) * 9.8) * dt;
+  if (plane.ground) {
+    plane.speed *= Math.exp(-(plane.thr < 0.05 ? 0.8 : 0.05) * dt); if (plane.speed < 0) plane.speed = 0;
+    plane.yaw -= steer * 0.7 * dt * Math.min(1, plane.speed / 4) * (plane.speed > VR ? 0.3 : 1);
+    plane.roll *= Math.exp(-6 * dt);
+    if (plane.speed > VR && pIn > 0) { plane.pitch += pIn * 0.5 * dt; } else plane.pitch *= Math.exp(-5 * dt);
+  } else {
+    plane.pitch = THREE.MathUtils.clamp(plane.pitch + pIn * 0.8 * dt, -1.1, 1.1);
+    plane.roll += (steer * 0.95 - plane.roll) * Math.min(1, 2.2 * dt);
+    plane.yaw -= Math.sin(plane.roll) * 0.75 * dt * Math.min(1, plane.speed / 40);
+    if (plane.speed < VR - 4) { plane.vy = Math.max(plane.vy - 9.8 * (1 - plane.speed / (VR - 4)) * dt, -15); plane.pitch = Math.max(plane.pitch - 0.3 * dt, -0.45); } else plane.vy *= Math.exp(-2 * dt);
+  }
+  const f = fwdOf(plane);
+  const step = f.clone().multiplyScalar(plane.speed * dt); step.y += plane.vy * dt;
+  if (plane.speed > 3) {
+    const w = cast(plane.pos.clone().add(new THREE.Vector3(0, 1.6, 0)), f, plane.speed * dt + 6);
+    if (w && Math.abs(w.n.y) < 0.7) { if (plane.speed > 10) impact(Math.min(1, plane.speed / 40)); plane.speed *= 0.15; step.set(0, step.y, 0); plane.pos.addScaledVector(w.n, 0.5); }
+    hitProps(plane.pos.clone().addScaledVector(f, 2), new THREE.Vector3(f.x, 0, f.z).normalize(), plane.speed, 2.5, 5.5);
+  }
+  plane.pos.add(step);
+  const g = cast(plane.pos.clone().add(new THREE.Vector3(0, 3, 0)), DOWN, plane.ground ? 6 : 3.3);
+  if (g && plane.pos.y <= g.point.y + (plane.ground ? 0.6 : 0.05) && plane.vy <= 0.5 && (plane.ground || plane.pitch < 0.25 || plane.speed < VR)) {
+    if (!plane.ground) { const hard = -plane.vy + Math.max(0, -plane.pitch) * plane.speed; if (hard > 6 || Math.abs(plane.roll) > 0.5) { impact(1); plane.speed *= 0.3; } plane.ground = true; }
+    plane.pos.y = g.point.y; plane.vy = 0; if (plane.pitch < 0) plane.pitch = 0;
+  } else if (plane.ground && ((plane.pitch > 0.05 && plane.speed > VR - 2) || (!g && (plane.noG = (plane.noG || 0) + dt) > 0.3))) { plane.noG = 0; plane.ground = false; plane.vy = Math.max(plane.vy, 0); }
+  if (plane.pos.y < -50) { plane.pos.set(558.37, 30, -396.76); plane.vy = 0; plane.speed = 0; }
+  placePlane();
 }
 
 // ---------- loop ----------
 const hud = document.getElementById('hud');
-let last = performance.now(), fps = 60, streamT = 0;
+let last = performance.now(), fps = 60, streamT = 0, nearT = 0;
+function updateSound() {
+  if (!actx) return;
+  const drv = player.mode === 'car';
+  const rpm = drv ? Math.min(1, Math.abs(car.speed) / 46 * 0.85 + Math.max(0, carThrottle) * 0.18) : 0;
+  for (const e of ENG) { const w = drv ? Math.max(0, 1 - Math.abs(rpm - e.c) / 0.34) : 0; e.L.set(w * 0.55, 1 + (rpm - e.c) * 0.7); }
+  SKID.set(drv && Math.abs(car.speed) > 3 ? THREE.MathUtils.clamp((car.slip - 2.5) / 6, 0, 0.5) : 0);
+  const pl = player.mode === 'plane';
+  PIDLE.set(pl ? 0.5 * (1 - plane.thr) + 0.15 : 0, 0.9 + plane.thr * 0.2);
+  PRIDE.set(pl ? 0.6 * plane.thr : 0, 0.8 + plane.thr * 0.4);
+}
 function tick() {
   requestAnimationFrame(tick);
   const now = performance.now(); let dt = Math.min((now - last) / 1000, 0.05); last = now; fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
   if (ready) {
-    const n = 3; for (let i = 0; i < n; i++) { if (player.mode !== 'car') updatePlayer(dt / n); updateCar(dt / n); }
-    if (player.mode === 'car') {
-      const seatW = car.seat.clone().applyQuaternion(car.group.quaternion).add(car.pos);
-      player.pos.copy(seatW); player.yaw = car.yaw + Math.PI;
-      player.model.quaternion.copy(car.group.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(UP, Math.PI));
-    } else player.model.quaternion.setFromAxisAngle(UP, player.yaw);
-    player.model.position.copy(player.pos);
+    const n = 3; for (let i = 0; i < n; i++) { if (player.mode === 'walk' || player.mode === 'fly') updatePlayer(dt / n); updateCar(dt / n); }
+    updatePlane(dt); updateFallen(dt);
+    if (player.mode === 'anim') updateAnim(dt);
+    else if (player.mode === 'car') seatPlayer(car, BIP.drive);
+    else if (player.mode === 'plane') seatPlayer(plane, BIP.drive);
+    else { player.model.quaternion.setFromAxisAngle(UP, player.yaw); player.model.position.copy(player.pos); }
     player.mixer.update(dt);
-    // camera
-    const tgt = player.mode === 'car' ? car.pos.clone().add(new THREE.Vector3(0, 1.6, 0)) : player.pos.clone().add(new THREE.Vector3(0, 1.55, 0));
-    const dist = player.mode === 'car' ? camDist * 1.7 : player.mode === 'fly' ? camDist * 1.3 : camDist;
-    if (player.mode === 'car' && !locked && Object.keys(lookPts).length === 0 && Math.abs(car.speed) > 3) yaw = lerpAngle(yaw, car.yaw, 1 - Math.exp(-1.5 * dt));
+    const inCar = player.mode === 'car' || (player.mode === 'anim'), inPlane = player.mode === 'plane';
+    const ent = inPlane ? plane.pos : inCar ? car.pos : player.pos;
+    focus.copy(ent); nearT -= dt; if (nearT < 0) { nearT = 0.25; refreshNear(); }
+    const tgt = ent.clone().add(new THREE.Vector3(0, inPlane ? 2.8 : inCar ? 1.6 : 1.55, 0));
+    const dist = inPlane ? camDist * 3.4 : inCar ? camDist * 1.7 : player.mode === 'fly' ? camDist * 1.3 : camDist;
+    lookT -= dt;
+    if (lookT < 0 && player.mode === 'car' && Math.abs(car.speed) > 3) yaw = lerpAngle(yaw, car.yaw, 1 - Math.exp(-1.5 * dt));
+    if (lookT < 0 && inPlane && plane.speed > 5) { yaw = lerpAngle(yaw, plane.yaw, 1 - Math.exp(-2 * dt)); pitch += (-plane.pitch * 0.6 - 0.18 - pitch) * (1 - Math.exp(-2 * dt)); }
     const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     const hc = cast(tgt, off, dist);
     const dd = hc ? Math.max(0.6, hc.distance - 0.3) : dist;
     camera.position.copy(tgt).addScaledVector(off, dd); camera.lookAt(tgt);
-    streamT -= dt; if (streamT < 0) { streamT = 2; stream(camera.position); }
+    streamT -= dt; if (streamT < 0) { streamT = 1.5; stream(camera.position); }
     if (waterTex) { const tt = now * 1e-5; waterTex.offset.set(tt, tt * 0.6); }
-    const near = player.mode !== 'car' && car.ready && player.pos.distanceTo(car.pos) < 6.5;
-    hint.style.display = near ? 'block' : 'none'; hint.textContent = TOUCH ? 'Нажми «Машина», чтобы сесть' : 'F — сесть в машину';
-    hud.textContent = `${{ walk: 'пешком', fly: 'полёт', car: 'Mustang' }[player.mode]}${player.mode === 'car' ? ' · ' + Math.round(Math.abs(car.speed) * 3.6) + ' км/ч' : ''}${player.swim ? ' · плывёт' : ''}\nтайлы ${loadedTiles}/${tileList.length} · ${Math.round(fps)} fps`;
+    updateSound();
+    const nv = (player.mode === 'walk' || player.mode === 'fly') ? nearVehicle() : null;
+    hint.style.display = nv ? 'block' : 'none';
+    if (nv) hint.textContent = (TOUCH ? 'Нажми «Сесть»: ' : 'F — сесть: ') + (nv === car ? 'Mustang' : 'самолёт Cessna');
+    const label = { walk: 'пешком', fly: 'полёт', car: 'Mustang', anim: 'посадка', plane: 'Cessna' }[player.mode];
+    const extra = player.mode === 'car' ? ' · ' + Math.round(Math.abs(car.speed) * 3.6) + ' км/ч' : inPlane ? ` · ${Math.round(plane.speed * 3.6)} км/ч · тяга ${Math.round(plane.thr * 100)}% · ${plane.ground ? 'на земле' : 'в воздухе'}` : '';
+    hud.textContent = `${label}${extra}${player.swim ? ' · плывёт' : ''}\nтайлы ${loadedTiles}/${tileList.length} · ${Math.round(fps)} fps${LITE ? ' · lite' : ''}`;
   }
   renderer.render(scene, camera);
 }
@@ -382,17 +640,19 @@ let ready = false;
 (async () => {
   const bar = document.querySelector('#bar i'), lt = document.getElementById('lt');
   const idx = await (await fetch('tiles/index.json')).json();
-  tileList = idx.map(t => ({ ...t, cx: (t.min[0] + t.max[0]) / 2, cz: (t.min[2] + t.max[2]) / 2 }));
+  tileList = idx.map(t => ({ file: t.file, nprops: t.props || 0, cx: (t.min[0] + t.max[0]) / 2, cz: (t.min[2] + t.max[2]) / 2, hx: (t.max[0] - t.min[0]) / 2, hz: (t.max[2] - t.min[2]) / 2 }));
   tick();
-  const first = tileList.map(t => [t, Math.hypot(t.cx - SPAWN.x, t.cz - SPAWN.z)]).sort((a, b) => a[1] - b[1]).slice(0, LITE ? 4 : 6).map(x => x[0]);
+  const first = tileList.map(t => [t, Math.hypot(Math.max(Math.abs(t.cx - SPAWN.x) - t.hx, 0), Math.max(Math.abs(t.cz - SPAWN.z) - t.hz, 0))]).sort((a, b) => a[1] - b[1]).slice(0, LITE ? 2 : 4).map(x => x[0]);
   let k = 0; const step = () => { bar.style.width = (100 * k / (first.length + 1)) + '%'; lt.textContent = `загрузка ${k}/${first.length + 1}`; };
   step(); await assets; k++; step();
   for (const t of first) { await loadTile(t); k++; step(); }
+  focus.copy(SPAWN); refreshNear();
   const g = groundY(SPAWN.x, SPAWN.y + 20, SPAWN.z, 60); if (g !== null) SPAWN.y = g;
   player.pos.copy(SPAWN); player.lastSafe.copy(SPAWN);
-  placeCar(SPAWN.x + 5, SPAWN.y + 2, SPAWN.z + 2, Math.PI * 0.8);
+  placeCar(SPAWN.x + 5, SPAWN.y + 2, SPAWN.z + 2, Math.PI * 1.3);
   document.getElementById('load').style.display = 'none';
   if (!TOUCH) startEl.style.display = 'flex';
   ready = true; stream(SPAWN);
+  if (Q.has('debug')) window.__gv = { knock, camera, setYaw: v => { yaw = v; }, setPitch: v => { pitch = v; }, setDist: v => { camDist = v; }, renderer, player, car, plane, propGrid, propsNear, placeCar, colliders, near, get loaded() { return loadedTiles; } };
 })();
 </script></body></html>
