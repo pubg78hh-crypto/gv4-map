@@ -40,6 +40,7 @@ THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const Q = new URLSearchParams(location.search);
+const VQ = '?v=3';
 const TOUCH = Q.has('touch') || (navigator.maxTouchPoints > 0 && matchMedia('(pointer:coarse)').matches);
 if (TOUCH) document.body.classList.add('touch');
 const LITE = TOUCH || Q.has('lite');
@@ -197,7 +198,7 @@ function hitProps(pos, fw, speed, len, rad) {
 async function loadTile(t) {
   if (t.state) return; t.state = 'loading';
   try {
-    const [g, props] = await Promise.all([loader.loadAsync('tiles/' + t.file), t.nprops ? fetch('tiles/' + t.file.replace('.glb', '.props.json')).then(r => r.json()) : []]);
+    const [g, props] = await Promise.all([loader.loadAsync('tiles/' + t.file + VQ), t.nprops ? fetch('tiles/' + t.file.replace('.glb', '.props.json') + VQ).then(r => r.json()) : []]);
     if (t.state !== 'loading') { g.scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); return; }
     const meshes = []; g.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
     t.props = splitProps(t, meshes, props);
@@ -225,7 +226,7 @@ async function stream(center) {
   streaming = false;
 }
 const water = new THREE.Group(); scene.add(water); let waterTex = null;
-loader.loadAsync('tiles/water.glb').then(g => {
+loader.loadAsync('tiles/water.glb' + VQ).then(g => {
   g.scene.traverse(o => { if (!o.isMesh) return; const s = o.material, foam = o.name.indexOf('foam') >= 0;
     if (s.map) { s.map.wrapS = s.map.wrapT = THREE.RepeatWrapping; if (!foam) waterTex = s.map; }
     o.material = new THREE.MeshLambertMaterial({ map: s.map, color: s.color, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
@@ -269,7 +270,7 @@ function bipAt(name, t) {
   const v = bip.getWorldPosition(new THREE.Vector3()); player.mixer.stopAllAction(); return v;
 }
 const assets = Promise.all([
-  loader.loadAsync('game/player.glb').then(g => {
+  loader.loadAsync('game/player.glb' + VQ).then(g => {
     player.model = g.scene; scene.add(g.scene);
     g.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.material = new THREE.MeshLambertMaterial({ map: o.material.map, side: THREE.DoubleSide }); } });
     player.mixer = new THREE.AnimationMixer(g.scene);
@@ -279,7 +280,7 @@ const assets = Promise.all([
     BIP.exitStart = bipAt('exit', 0);
     player.cur = null; play('idle', 0);
   }),
-  Promise.all([loader.loadAsync('game/car.glb'), fetch('game/car.json').then(r => r.json())]).then(([g, J]) => {
+  Promise.all([loader.loadAsync('game/car.glb' + VQ), fetch('game/car.json' + VQ).then(r => r.json())]).then(([g, J]) => {
     const root = g.scene; root.scale.setScalar(S); car.body.add(root);
     root.traverse(o => { if (o.isMesh) o.material = lam(o.material); });
     for (const k of ['FL', 'FR', 'RL', 'RR']) {
@@ -293,7 +294,7 @@ const assets = Promise.all([
     car.out = new THREE.Vector3(Math.sign(J.seat[0]) || -1, 0, 0);
     car.ready = true;
   }),
-  Promise.all([loader.loadAsync('game/plane.glb'), fetch('game/plane.json').then(r => r.json())]).then(([g, J]) => {
+  Promise.all([loader.loadAsync('game/plane.glb' + VQ), fetch('game/plane.json' + VQ).then(r => r.json())]).then(([g, J]) => {
     g.scene.traverse(o => { if (o.isMesh) o.material = lam(o.material); });
     plane.group.add(g.scene);
     plane.seat.fromArray(J.seat); plane.door.fromArray(J.door); plane.out = new THREE.Vector3(Math.sign(J.door[0]) || -1, 0, 0);
@@ -639,7 +640,7 @@ function tick() {
 let ready = false;
 (async () => {
   const bar = document.querySelector('#bar i'), lt = document.getElementById('lt');
-  const idx = await (await fetch('tiles/index.json')).json();
+  const idx = await (await fetch('tiles/index.json' + VQ)).json();
   tileList = idx.map(t => ({ file: t.file, nprops: t.props || 0, cx: (t.min[0] + t.max[0]) / 2, cz: (t.min[2] + t.max[2]) / 2, hx: (t.max[0] - t.min[0]) / 2, hz: (t.max[2] - t.min[2]) / 2 }));
   tick();
   const first = tileList.map(t => [t, Math.hypot(Math.max(Math.abs(t.cx - SPAWN.x) - t.hx, 0), Math.max(Math.abs(t.cz - SPAWN.z) - t.hz, 0))]).sort((a, b) => a[1] - b[1]).slice(0, LITE ? 2 : 4).map(x => x[0]);
@@ -653,6 +654,6 @@ let ready = false;
   document.getElementById('load').style.display = 'none';
   if (!TOUCH) startEl.style.display = 'flex';
   ready = true; stream(SPAWN);
-  if (Q.has('debug')) window.__gv = { knock, camera, setYaw: v => { yaw = v; }, setPitch: v => { pitch = v; }, setDist: v => { camDist = v; }, renderer, player, car, plane, propGrid, propsNear, placeCar, colliders, near, get loaded() { return loadedTiles; } };
+  if (Q.has('debug')) window.__gv = { cast, fwdOf, V3: THREE.Vector3, knock, camera, setYaw: v => { yaw = v; }, setPitch: v => { pitch = v; }, setDist: v => { camDist = v; }, renderer, player, car, plane, propGrid, propsNear, placeCar, colliders, near, get loaded() { return loadedTiles; } };
 })();
 </script></body></html>
